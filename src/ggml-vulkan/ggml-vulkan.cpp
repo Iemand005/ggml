@@ -14853,6 +14853,11 @@ static int32_t find_first_set(uint32_t x) {
 }
 
 static uint64_t ggml_vk_submission_flops(ggml_backend_vk_context * ctx) {
+    // small graphs gain nothing from splitting, each submit costs CPU time
+    if (ctx->last_total_flops < 1'000'000'000ULL) {
+        return 0;
+    }
+
     uint64_t flops_cap = 200'000'000'000ULL;
 
     // On weaker AMD GPUs larger submissions can hit a driver timeout, submit more often to avoid this
@@ -15001,9 +15006,6 @@ static ggml_status ggml_backend_vk_graph_compute(ggml_backend_t backend, ggml_cg
     if (!ctx->extension_batch) {
         flops_per_submit = ggml_vk_submission_flops(ctx);
     }
-    // small graphs gain nothing from splitting, each submit costs CPU time
-    uint64_t flops_per_submit = ctx->last_total_flops < 1'000'000'000ULL ? 0 :
-        std::clamp(ctx->last_total_flops / 40u, std::min<uint64_t>(100'000'000ULL, flops_cap), flops_cap);
 
     auto const submit_after = [&](int start, int end) {
         if (ctx->device->serialize_submissions) {
@@ -17437,8 +17439,6 @@ static void * ggml_backend_vk_get_proc_address(ggml_backend_reg_t reg, const cha
     if (strcmp(name, "ggml_backend_clear_buffer_cache") == 0) {
         return reinterpret_cast<void *>(ggml_backend_vk_clear_buffer_cache);
     }
-static void * ggml_backend_vk_reg_get_proc_address(ggml_backend_reg_t reg, const char * name) {
-    UNUSED(reg);
 #if !defined(_WIN32)
     if (strcmp(name, "ggml_backend_comm_init") == 0) {
         return (void *) ggml_backend_vk_comm_init;
@@ -17449,8 +17449,6 @@ static void * ggml_backend_vk_reg_get_proc_address(ggml_backend_reg_t reg, const
     if (strcmp(name, "ggml_backend_comm_allreduce_tensor") == 0) {
         return (void *) ggml_backend_vk_comm_allreduce_tensor;
     }
-#else
-    UNUSED(name);
 #endif
     return nullptr;
 }
@@ -17459,7 +17457,7 @@ static const struct ggml_backend_reg_i ggml_backend_vk_reg_i = {
     /* .get_name         = */ ggml_backend_vk_reg_get_name,
     /* .get_device_count = */ ggml_backend_vk_reg_get_device_count,
     /* .get_device       = */ ggml_backend_vk_reg_get_device,
-    /* .get_proc_address = */ ggml_backend_vk_reg_get_proc_address,
+    /* .get_proc_address = */ ggml_backend_vk_get_proc_address,
 };
 
 ggml_backend_reg_t ggml_backend_vk_reg() {
